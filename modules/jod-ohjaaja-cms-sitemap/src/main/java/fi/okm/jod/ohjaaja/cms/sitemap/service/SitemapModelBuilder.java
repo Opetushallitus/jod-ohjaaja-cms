@@ -12,15 +12,20 @@ package fi.okm.jod.ohjaaja.cms.sitemap.service;
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
 import fi.okm.jod.ohjaaja.cms.navigation.dto.NavigationItemDto;
+import fi.okm.jod.ohjaaja.cms.navigation.service.NavigationService;
 import fi.okm.jod.ohjaaja.cms.sitemap.model.Language;
+import fi.okm.jod.ohjaaja.cms.sitemap.model.NewsArticle;
 import fi.okm.jod.ohjaaja.cms.sitemap.model.SitemapUrl;
+import fi.okm.jod.ohjaaja.cms.util.SlugUtil;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,10 +40,16 @@ import java.util.stream.Collectors;
  * language. The UI falls back to the name in the language the service was opened in, so such URLs
  * would not be stable. An item is also left out if the UI router would open another item at its
  * URL.
+ *
+ * <p>The news are not in the navigation: they are listed under the news listing that the navigation
+ * manages, at the slugs of their titles, in the languages the listing is listed in. The listing
+ * page itself is not listed.
  */
 public class SitemapModelBuilder {
 
   static final String TYPE_ARTICLE = "Article";
+
+  static final String TYPE_NEWS_LISTING = "NewsListing";
 
   private static final Set<String> CATEGORY_TYPES =
       Set.of("CategoryMain", "CategoryListing", "StudyProgramsListing");
@@ -50,30 +61,73 @@ public class SitemapModelBuilder {
 
   private final String frontendUrl;
   private final Map<Long, Date> articleModifiedDates;
+  private final List<NewsArticle> news;
 
   /**
    * @param frontendUrl the UI base URL without a trailing slash, e.g.
    *     https://osaamispolku.fi/ohjaaja
    * @param articleModifiedDates the modification date of the latest approved version of the
    *     navigation's articles by resourcePrimKey; articles without one are not published
+   * @param news the published news the guest may view
    */
-  public SitemapModelBuilder(String frontendUrl, Map<Long, Date> articleModifiedDates) {
+  public SitemapModelBuilder(
+      String frontendUrl, Map<Long, Date> articleModifiedDates, List<NewsArticle> news) {
     this.frontendUrl = frontendUrl;
     this.articleModifiedDates = articleModifiedDates;
+    this.news = news;
   }
 
   /** The URLs of sitemap.xml. */
   public List<SitemapUrl> build(List<NavigationItemDto> navigationItems) {
     var routeOwners = getRouteOwners(navigationItems);
+    var newsListingId = findNewsListingId(navigationItems);
 
     var placements = new EnumMap<Language, Map<Long, Placement>>(Language.class);
+    var newsListingPaths = new EnumMap<Language, String>(Language.class);
     for (var language : Language.values()) {
       var languagePlacements = new LinkedHashMap<Long, Placement>();
-      place(navigationItems, "", language, routeOwners, languagePlacements);
+      place(
+          navigationItems,
+          "",
+          language,
+          routeOwners,
+          languagePlacements,
+          newsListingId,
+          newsListingPaths);
       placements.put(language, languagePlacements);
     }
 
-    return getUrls(placements, getArticleUrls(placements));
+    return getUrls(
+        placements, getArticleUrls(placements), getNewsUrls(newsListingPaths, routeOwners));
+  }
+
+  /** Whether the navigation has a news listing, i.e. whether the news can be listed at all. */
+  static boolean hasNewsListing(List<NavigationItemDto> navigationItems) {
+    return findNewsListingId(navigationItems) != null;
+  }
+
+  /**
+   * The ID of the news listing, or null if there is none. It is found by its external reference
+   * code, like the navigation finds it, and not by its type: another menu item of the type, e.g. a
+   * submenu added by hand, must not move the news. A listing whose type was changed in the UI is
+   * not one.
+   */
+  private static Long findNewsListingId(List<NavigationItemDto> items) {
+    if (items == null) {
+      return null;
+    }
+    for (var item : items) {
+      if (NavigationService.NEWS_LISTING_MENU_ITEM_EXTERNAL_REFERENCE_CODE.equals(
+              item.externalReferenceCode())
+          && TYPE_NEWS_LISTING.equals(item.type())) {
+        return item.id();
+      }
+      var id = findNewsListingId(item.children());
+      if (id != null) {
+        return id;
+      }
+    }
+    return null;
   }
 
   static Map<String, Long> getRouteOwners(List<NavigationItemDto> navigationItems) {
@@ -129,7 +183,9 @@ public class SitemapModelBuilder {
       String parentPath,
       Language language,
       Map<String, Long> routeOwners,
-      Map<Long, Placement> placements) {
+      Map<Long, Placement> placements,
+      Long newsListingId,
+      Map<Language, String> newsListingPaths) {
 
     if (items == null) {
       return null;
@@ -138,40 +194,101 @@ public class SitemapModelBuilder {
     LocalDate newest = null;
 
     for (var item : items) {
-      var slug = getPublishableSlug(item, language);
-      if (slug == null) {
-        continue;
-      }
-
-      var path = parentPath + PATH_SEPARATOR + slug;
-      var ownLastmod = isArticle(item) ? getLastmod(item.articleId()) : null;
-
-      if (item.id().equals(routeOwners.get(path))) {
-        // Reserve the position before the children, so that the item is listed before them
-        placements.put(item.id(), new Placement(item, path, ownLastmod));
+      if (item.id().equals(newsListingId)) {
+        placeNewsListing(item, parentPath, language, routeOwners, newsListingPaths);
       } else {
-        // The children have paths of their own and may still be opened
-        log.warn(
-            "Leaving out navigation item "
-                + item.externalReferenceCode()
-                + " in language "
-                + language.code()
-                + ": the UI opens navigation item "
-                + routeOwners.get(path)
-                + " at the same path "
-                + path);
+        newest =
+            newest(
+                newest,
+                placeItem(
+                    item,
+                    parentPath,
+                    language,
+                    routeOwners,
+                    placements,
+                    newsListingId,
+                    newsListingPaths));
       }
-
-      var childrenLastmod = place(item.children(), path, language, routeOwners, placements);
-      if (!isArticle(item)) {
-        // A category is as new as the newest article in its subtree
-        placements.computeIfPresent(
-            item.id(), (id, placement) -> new Placement(item, path, childrenLastmod));
-      }
-      newest = newest(newest, newest(ownLastmod, childrenLastmod));
     }
 
     return newest;
+  }
+
+  /**
+   * Places the item, if it is publishable, and its subtree.
+   *
+   * @return the newest modification date of the published articles in the item and its subtree, or
+   *     null
+   */
+  private LocalDate placeItem(
+      NavigationItemDto item,
+      String parentPath,
+      Language language,
+      Map<String, Long> routeOwners,
+      Map<Long, Placement> placements,
+      Long newsListingId,
+      Map<Language, String> newsListingPaths) {
+
+    var slug = getPublishableSlug(item, language);
+    if (slug == null) {
+      return null;
+    }
+
+    var path = parentPath + PATH_SEPARATOR + slug;
+    var ownLastmod = isArticle(item) ? getLastmod(item.articleId()) : null;
+
+    if (item.id().equals(routeOwners.get(path))) {
+      // Reserve the position before the children, so that the item is listed before them
+      placements.put(item.id(), new Placement(item, path, ownLastmod));
+    } else {
+      // The children have paths of their own and may still be opened
+      warnLeftOut(
+          "navigation item " + item.externalReferenceCode(),
+          language,
+          openedByAnother(routeOwners.get(path), "at the same path " + path));
+    }
+
+    var childrenLastmod =
+        place(
+            item.children(),
+            path,
+            language,
+            routeOwners,
+            placements,
+            newsListingId,
+            newsListingPaths);
+    if (!isArticle(item)) {
+      // A category is as new as the newest article in its subtree
+      placements.computeIfPresent(
+          item.id(), (id, placement) -> new Placement(item, path, childrenLastmod));
+    }
+    return newest(ownLastmod, childrenLastmod);
+  }
+
+  /**
+   * The path of the news listing in the language, if it has a name in it and the UI opens it at its
+   * path. Its menu children are not listed: the news listing shows the news.
+   */
+  private static void placeNewsListing(
+      NavigationItemDto item,
+      String parentPath,
+      Language language,
+      Map<String, Long> routeOwners,
+      Map<Language, String> newsListingPaths) {
+
+    var slug = getNamedSlug(item, language);
+    if (slug == null) {
+      return;
+    }
+    var path = parentPath + PATH_SEPARATOR + slug;
+    if (item.id().equals(routeOwners.get(path))) {
+      newsListingPaths.put(language, path);
+    } else {
+      warnLeftOut(
+          "the news",
+          language,
+          openedByAnother(routeOwners.get(path), "at the path of the news listing " + path));
+    }
   }
 
   private String getPublishableSlug(NavigationItemDto item, Language language) {
@@ -182,7 +299,11 @@ public class SitemapModelBuilder {
     } else if (!CATEGORY_TYPES.contains(item.type()) || item.categoryId() == null) {
       return null;
     }
+    return getNamedSlug(item, language);
+  }
 
+  /** The slug of the item in the language, or null if it has no name in that language. */
+  private static String getNamedSlug(NavigationItemDto item, Language language) {
     // An article's names are its title translations, i.e. the languages it is available in
     var name = item.name_i18n() != null ? item.name_i18n().get(language.languageTag()) : null;
     if (name == null || name.isBlank()) {
@@ -199,7 +320,8 @@ public class SitemapModelBuilder {
    */
   private List<SitemapUrl> getUrls(
       Map<Language, Map<Long, Placement>> placements,
-      Map<String, Map<Language, String>> articleUrls) {
+      Map<String, Map<Language, String>> articleUrls,
+      List<SitemapUrl> newsUrls) {
 
     var urls = new ArrayList<>(getFrontPageUrls());
     for (var language : Language.values()) {
@@ -210,6 +332,7 @@ public class SitemapModelBuilder {
         }
       }
     }
+    urls.addAll(newsUrls);
 
     checkSize(urls.size());
 
@@ -279,6 +402,73 @@ public class SitemapModelBuilder {
     return articleUrls;
   }
 
+  /**
+   * The URLs of the news, in the order they were published. A news article is listed in the
+   * languages it has a title in and the news listing is listed in. Of news with the same URL the
+   * one published first keeps it, so that a new article does not take over a URL already indexed. A
+   * URL the UI routes to a menu item under the news listing is left out.
+   */
+  private List<SitemapUrl> getNewsUrls(
+      Map<Language, String> newsListingPaths, Map<String, Long> routeOwners) {
+
+    if (newsListingPaths.isEmpty()) {
+      return List.of();
+    }
+
+    var sortedNews =
+        news.stream()
+            .sorted(
+                Comparator.comparing(
+                        NewsArticle::displayDate, Comparator.nullsLast(Comparator.naturalOrder()))
+                    .thenComparing(NewsArticle::externalReferenceCode))
+            .toList();
+
+    var takenPaths = new HashSet<String>();
+    var newsUrls = new ArrayList<SitemapUrl>();
+    for (var newsArticle : sortedNews) {
+      var urls = new EnumMap<Language, String>(Language.class);
+      newsListingPaths.forEach(
+          (language, listingPath) -> {
+            var path = getNewsPath(newsArticle, language, listingPath, routeOwners);
+            // Paths are per language, as they start with the language code
+            if (path != null && !takenPaths.add(language.code() + path)) {
+              warnLeftOut(
+                  "news " + newsArticle.externalReferenceCode(),
+                  language,
+                  "a news article published earlier has the same path " + path);
+            } else if (path != null) {
+              urls.put(language, getUiUrl(language, path));
+            }
+          });
+      var alternates = getAlternates(urls);
+      var lastmod = SitemapDates.toLocalDate(newsArticle.modifiedDate());
+      urls.values().forEach(url -> newsUrls.add(new SitemapUrl(url, lastmod, alternates)));
+    }
+    return newsUrls;
+  }
+
+  /** The path of the news article in the language, or null if it is not listed in it. */
+  private static String getNewsPath(
+      NewsArticle newsArticle,
+      Language language,
+      String listingPath,
+      Map<String, Long> routeOwners) {
+
+    var slug = SlugUtil.sluggify(newsArticle.titles().get(language));
+    if (slug.isEmpty()) {
+      return null;
+    }
+    var path = listingPath + PATH_SEPARATOR + slug;
+    if (routeOwners.containsKey(path)) {
+      warnLeftOut(
+          "news " + newsArticle.externalReferenceCode(),
+          language,
+          openedByAnother(routeOwners.get(path), "at the same path " + path));
+      return null;
+    }
+    return path;
+  }
+
   private static void checkSize(int urlCount) {
     if (urlCount > SitemapService.MAX_URLS) {
       log.error(
@@ -318,6 +508,14 @@ public class SitemapModelBuilder {
       return b;
     }
     return (b == null || a.isAfter(b)) ? a : b;
+  }
+
+  private static void warnLeftOut(String what, Language language, String reason) {
+    log.warn("Leaving out " + what + " in language " + language.code() + ": " + reason);
+  }
+
+  private static String openedByAnother(Long routeOwner, String where) {
+    return "the UI opens navigation item " + routeOwner + " " + where;
   }
 
   private record Placement(NavigationItemDto item, String path, LocalDate lastmod) {}

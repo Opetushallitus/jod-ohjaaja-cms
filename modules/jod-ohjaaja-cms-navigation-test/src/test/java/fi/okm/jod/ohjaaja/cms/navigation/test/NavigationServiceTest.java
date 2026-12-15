@@ -905,15 +905,18 @@ public class NavigationServiceTest {
     var menuItem = fetchNewsListingMenuItem();
     Assert.assertNotNull(menuItem);
     var menuItemId = menuItem.getSiteNavigationMenuItemId();
+    var originalTypeValue =
+        expandoValueLocalService.getValue(
+            menuItem.getCompanyId(),
+            SiteNavigationMenuItem.class.getName(),
+            ExpandoTableConstants.DEFAULT_TABLE_NAME,
+            "Type",
+            menuItemId);
+    Assert.assertNotNull(originalTypeValue);
 
     try {
       // As if setting the type had failed when the item was created
-      expandoValueLocalService.deleteValue(
-          menuItem.getCompanyId(),
-          SiteNavigationMenuItem.class.getName(),
-          ExpandoTableConstants.DEFAULT_TABLE_NAME,
-          "Type",
-          menuItemId);
+      expandoValueLocalService.deleteExpandoValue(originalTypeValue);
       Assert.assertEquals(
           "node", findItem(navigationService.getNavigation().navigationItems(), menuItemId).type());
 
@@ -929,19 +932,43 @@ public class NavigationServiceTest {
       Assert.assertEquals(
           "node", findItem(navigationService.getNavigation().navigationItems(), menuItemId).type());
     } finally {
-      menuItem.getExpandoBridge().setAttribute("Type", new String[] {"NewsListing"}, false);
+      // The original value back with its own key: a value added by this test would be deleted by
+      // DataGuard after the class, leaving the news listing without a type in the other modules
+      var typeValue =
+          expandoValueLocalService.getValue(
+              menuItem.getCompanyId(),
+              SiteNavigationMenuItem.class.getName(),
+              ExpandoTableConstants.DEFAULT_TABLE_NAME,
+              "Type",
+              menuItemId);
+      if (typeValue != null && typeValue.getValueId() != originalTypeValue.getValueId()) {
+        expandoValueLocalService.deleteExpandoValue(typeValue);
+      }
+      if (expandoValueLocalService.fetchExpandoValue(originalTypeValue.getValueId()) == null) {
+        originalTypeValue.setNew(true);
+        expandoValueLocalService.addExpandoValue(originalTypeValue);
+      }
+      // A custom field change does not clear the cache, which would keep the type changed above
+      navigationService.clearNavigationCache();
     }
+    Assert.assertEquals(
+        "NewsListing",
+        findItem(navigationService.getNavigation().navigationItems(), menuItemId).type());
   }
 
   @Test
   public void shouldTakeOverNewsListingMenuItemByItsType() throws Exception {
     var menuItem = fetchNewsListingMenuItem();
     Assert.assertNotNull(menuItem);
+    var menuItemId = menuItem.getSiteNavigationMenuItemId();
     SiteNavigationMenuItem handMadeMenuItem = null;
 
     try {
-      siteNavigationMenuItemLocalService.deleteSiteNavigationMenuItem(
-          menuItem.getSiteNavigationMenuItemId());
+      // Hidden instead of deleted: one created again would be added by this test, and DataGuard
+      // would delete it after the class, leaving the other test modules without a news listing
+      menuItem.setExternalReferenceCode("nav-test-hidden-news-" + System.currentTimeMillis());
+      siteNavigationMenuItemLocalService.updateSiteNavigationMenuItem(menuItem);
+      menuItem.getExpandoBridge().setAttribute("Type", new String[] {"Article"}, false);
       // As created by hand, recognized only by its type
       handMadeMenuItem =
           siteNavigationMenuItemLocalService.addSiteNavigationMenuItem(
@@ -969,10 +996,17 @@ public class NavigationServiceTest {
                   takenOverMenuItem.getSiteNavigationMenuItemId())
               .type());
     } finally {
-      // Created again as on startup
       deleteMenuItems(handMadeMenuItem);
-      navigationService.initNavigation();
+      // The original back as it was
+      var original = siteNavigationMenuItemLocalService.getSiteNavigationMenuItem(menuItemId);
+      original.setExternalReferenceCode(
+          NavigationService.NEWS_LISTING_MENU_ITEM_EXTERNAL_REFERENCE_CODE);
+      siteNavigationMenuItemLocalService.updateSiteNavigationMenuItem(original);
+      original.getExpandoBridge().setAttribute("Type", new String[] {"NewsListing"}, false);
+      // A custom field change does not clear the cache, which would keep the type changed above
+      navigationService.clearNavigationCache();
     }
+    Assert.assertEquals(menuItemId, fetchNewsListingMenuItem().getSiteNavigationMenuItemId());
   }
 
   @Test

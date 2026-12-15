@@ -10,11 +10,16 @@
 package fi.okm.jod.ohjaaja.cms.sitemap.service;
 
 import fi.okm.jod.ohjaaja.cms.navigation.dto.NavigationItemDto;
+import fi.okm.jod.ohjaaja.cms.navigation.service.NavigationService;
+import fi.okm.jod.ohjaaja.cms.sitemap.model.Language;
+import fi.okm.jod.ohjaaja.cms.sitemap.model.NewsArticle;
 import fi.okm.jod.ohjaaja.cms.sitemap.model.SitemapUrl;
 import fi.okm.jod.ohjaaja.cms.util.SlugUtil;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +38,7 @@ public class SitemapModelBuilderTest {
 
   private final AtomicLong ids = new AtomicLong();
   private final Map<Long, Date> modifiedDates = new HashMap<>();
+  private final List<NewsArticle> news = new ArrayList<>();
 
   @Test
   public void testFrontPagesAreListedInEveryLanguage() {
@@ -259,8 +265,169 @@ public class SitemapModelBuilderTest {
     Assert.assertTrue(locs(urls).contains(FRONTEND_URL + "/fi/sama-nimi/toka"));
   }
 
+  @Test
+  public void testNewsAreListedUnderTheNewsListingInTheirLanguages() {
+    news("news-1", Map.of(FI, "Uusi opas", EN, "New guide"), "2026-10-01", "2026-10-02");
+    var listing = newsListing(Map.of(FI, "Ajankohtaista", SV, "Aktuellt", EN, "News"));
+
+    var urls = build(List.of(listing));
+
+    var url = find(urls, FRONTEND_URL + "/fi/ajankohtaista/uusi-opas");
+    Assert.assertEquals(LocalDate.parse("2026-10-02"), url.lastmod());
+    Assert.assertEquals(
+        Map.of(
+            "fi", FRONTEND_URL + "/fi/ajankohtaista/uusi-opas",
+            "en", FRONTEND_URL + "/en/news/new-guide",
+            "x-default", FRONTEND_URL + "/fi/ajankohtaista/uusi-opas"),
+        url.alternates());
+    Assert.assertEquals(
+        url.alternates(), find(urls, FRONTEND_URL + "/en/news/new-guide").alternates());
+    Assert.assertTrue(locs(urls).stream().noneMatch(loc -> loc.startsWith(FRONTEND_URL + "/sv/")));
+    // The listing itself is not listed
+    Assert.assertFalse(locs(urls).contains(FRONTEND_URL + "/fi/ajankohtaista"));
+  }
+
+  @Test
+  public void testNewsAreNotListedInALanguageTheNewsListingHasNoNameIn() {
+    news("news-1", Map.of(FI, "Uutinen", SV, "Nyhet"), "2026-10-01", "2026-10-01");
+    var listing = newsListing(Map.of(FI, "Ajankohtaista"));
+
+    var locs = locs(build(List.of(listing)));
+
+    Assert.assertTrue(locs.contains(FRONTEND_URL + "/fi/ajankohtaista/uutinen"));
+    Assert.assertTrue(locs.stream().noneMatch(loc -> loc.startsWith(FRONTEND_URL + "/sv/")));
+  }
+
+  @Test
+  public void testNewsAreNotListedWithoutANewsListing() {
+    news("news-1", Map.of(FI, "Uutinen"), "2026-10-01", "2026-10-01");
+
+    Assert.assertEquals(3, build(List.of()).size());
+  }
+
+  @Test
+  public void testNewsListingIsFoundUnderACategory() {
+    news("news-1", Map.of(FI, "Uutinen"), "2026-10-01", "2026-10-01");
+    var category =
+        category("CategoryMain", Map.of(FI, "Kategoria"), newsListing(Map.of(FI, "Uutiset")));
+
+    var locs = locs(build(List.of(category)));
+
+    Assert.assertTrue(locs.contains(FRONTEND_URL + "/fi/kategoria/uutiset/uutinen"));
+  }
+
+  @Test
+  public void testNewsPublishedFirstKeepsTheSharedPath() {
+    news("news-new", Map.of(FI, "Sama otsikko", EN, "New"), "2026-10-05", "2026-10-05");
+    news("news-old", Map.of(FI, "Sama  otsikko!", EN, "Old"), "2026-10-01", "2026-10-01");
+    var listing = newsListing(Map.of(FI, "Ajankohtaista", EN, "News"));
+
+    var urls = build(List.of(listing));
+
+    var url = find(urls, FRONTEND_URL + "/fi/ajankohtaista/sama-otsikko");
+    Assert.assertEquals(LocalDate.parse("2026-10-01"), url.lastmod());
+    Assert.assertEquals(FRONTEND_URL + "/en/news/old", url.alternates().get("en"));
+    Assert.assertEquals(
+        1, locs(urls).stream().filter(loc -> loc.endsWith("/sama-otsikko")).count());
+    // The newer news article is still listed in its other languages, without the lost one
+    Assert.assertEquals(
+        Map.of("en", FRONTEND_URL + "/en/news/new"),
+        find(urls, FRONTEND_URL + "/en/news/new").alternates());
+  }
+
+  @Test
+  public void testNewsAtThePathOfAMenuItemUnderTheListingIsLeftOut() {
+    news("news-1", Map.of(FI, "Tapahtumat"), "2026-10-01", "2026-10-01");
+    var child = category("CategoryListing", Map.of(FI, "Tapahtumat"));
+    var listing = newsListing(Map.of(FI, "Ajankohtaista"), child);
+
+    var locs = locs(build(List.of(listing)));
+
+    Assert.assertFalse(locs.contains(FRONTEND_URL + "/fi/ajankohtaista/tapahtumat"));
+  }
+
+  @Test
+  public void testNewsAreNotListedWhenAnotherItemHasThePathOfTheNewsListing() {
+    news("news-1", Map.of(FI, "Uutinen"), "2026-10-01", "2026-10-01");
+    var category =
+        category(
+            "CategoryMain",
+            Map.of(FI, "Ajankohtaista"),
+            article("erc-1", Map.of(FI, "Artikkeli"), "2026-09-01"));
+    var listing = newsListing(Map.of(FI, "Ajankohtaista"));
+
+    var locs = locs(build(List.of(category, listing)));
+
+    Assert.assertFalse(locs.contains(FRONTEND_URL + "/fi/ajankohtaista/uutinen"));
+    Assert.assertTrue(locs.contains(FRONTEND_URL + "/fi/ajankohtaista/artikkeli"));
+  }
+
+  @Test
+  public void testNewsAreListedOnlyUnderTheManagedNewsListing() {
+    news("news-1", Map.of(FI, "Uutinen"), "2026-10-01", "2026-10-01");
+    // A submenu of the type added by hand, before the managed listing in depth-first order
+    var handMade =
+        item(
+            "NewsListing",
+            "hand-made-news-listing",
+            Map.of(FI, "Tiedotteet"),
+            null,
+            null,
+            List.of());
+    var category = category("CategoryMain", Map.of(FI, "Kategoria"), handMade);
+    var listing = newsListing(Map.of(FI, "Ajankohtaista"));
+
+    var locs = locs(build(List.of(category, listing)));
+
+    Assert.assertTrue(locs.contains(FRONTEND_URL + "/fi/ajankohtaista/uutinen"));
+    Assert.assertTrue(locs.stream().noneMatch(loc -> loc.contains("/tiedotteet/")));
+  }
+
+  @Test
+  public void testNewsAreNotListedWhenTheTypeOfTheNewsListingWasChanged() {
+    news("news-1", Map.of(FI, "Uutinen"), "2026-10-01", "2026-10-01");
+    // The managed listing, turned into a plain submenu in the UI
+    var listing =
+        item(
+            "node",
+            NavigationService.NEWS_LISTING_MENU_ITEM_EXTERNAL_REFERENCE_CODE,
+            Map.of(FI, "Ajankohtaista"),
+            null,
+            null,
+            List.of());
+
+    Assert.assertEquals(3, build(List.of(listing)).size());
+  }
+
   private List<SitemapUrl> build(List<NavigationItemDto> items) {
-    return new SitemapModelBuilder(FRONTEND_URL, modifiedDates).build(items);
+    return new SitemapModelBuilder(FRONTEND_URL, modifiedDates, news).build(items);
+  }
+
+  /** The news listing is a submenu with only localized names. */
+  private NavigationItemDto newsListing(Map<String, String> names, NavigationItemDto... children) {
+    return item(
+        "NewsListing",
+        NavigationService.NEWS_LISTING_MENU_ITEM_EXTERNAL_REFERENCE_CODE,
+        names,
+        null,
+        null,
+        List.of(children));
+  }
+
+  private void news(
+      String erc, Map<String, String> titles, String displayDate, String modifiedDate) {
+    var titlesByLanguage = new EnumMap<Language, String>(Language.class);
+    for (var language : Language.values()) {
+      if (titles.containsKey(language.languageTag())) {
+        titlesByLanguage.put(language, titles.get(language.languageTag()));
+      }
+    }
+    news.add(
+        new NewsArticle(
+            erc,
+            titlesByLanguage,
+            Date.from(Instant.parse(displayDate + "T09:00:00Z")),
+            Date.from(Instant.parse(modifiedDate + "T09:00:00Z"))));
   }
 
   private NavigationItemDto article(String erc, Map<String, String> names, String modifiedDate) {
