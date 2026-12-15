@@ -33,6 +33,11 @@ public enum Language {
     return code;
   }
 
+  /** The locale of the language's localized values, e.g. fi_FI. */
+  public Locale locale() {
+    return locale;
+  }
+
   /** Key of the navigation's name_i18n map, e.g. "fi-FI". */
   public String languageTag() {
     return locale.toLanguageTag();
