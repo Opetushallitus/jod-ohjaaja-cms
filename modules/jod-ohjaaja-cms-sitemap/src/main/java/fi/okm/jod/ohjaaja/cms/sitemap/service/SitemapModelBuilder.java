@@ -12,20 +12,18 @@ package fi.okm.jod.ohjaaja.cms.sitemap.service;
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
 import fi.okm.jod.ohjaaja.cms.navigation.dto.NavigationItemDto;
-import fi.okm.jod.ohjaaja.cms.navigation.service.NavigationService;
-import fi.okm.jod.ohjaaja.cms.sitemap.model.Language;
-import fi.okm.jod.ohjaaja.cms.sitemap.model.NewsArticle;
+import fi.okm.jod.ohjaaja.cms.news.model.Language;
+import fi.okm.jod.ohjaaja.cms.news.model.News;
+import fi.okm.jod.ohjaaja.cms.news.service.NewsListing;
+import fi.okm.jod.ohjaaja.cms.news.service.UiRoutes;
 import fi.okm.jod.ohjaaja.cms.sitemap.model.SitemapUrl;
-import fi.okm.jod.ohjaaja.cms.util.SlugUtil;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.Date;
 import java.util.EnumMap;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,14 +40,12 @@ import java.util.stream.Collectors;
  * URL.
  *
  * <p>The news are not in the navigation: they are listed under the news listing that the navigation
- * manages, at the slugs of their titles, in the languages the listing is listed in. The listing
- * page itself is not listed.
+ * manages, at the slugs the news service gives them, in the languages the listing is listed in. The
+ * listing page itself is not listed.
  */
 public class SitemapModelBuilder {
 
   static final String TYPE_ARTICLE = "Article";
-
-  static final String TYPE_NEWS_LISTING = "NewsListing";
 
   private static final Set<String> CATEGORY_TYPES =
       Set.of("CategoryMain", "CategoryListing", "StudyProgramsListing");
@@ -61,17 +57,17 @@ public class SitemapModelBuilder {
 
   private final String frontendUrl;
   private final Map<Long, Date> articleModifiedDates;
-  private final List<NewsArticle> news;
+  private final List<News> news;
 
   /**
    * @param frontendUrl the UI base URL without a trailing slash, e.g.
    *     https://osaamispolku.fi/ohjaaja
    * @param articleModifiedDates the modification date of the latest approved version of the
    *     navigation's articles by resourcePrimKey; articles without one are not published
-   * @param news the published news the guest may view
+   * @param news the published news the guest may view with their slugs, newest first
    */
   public SitemapModelBuilder(
-      String frontendUrl, Map<Long, Date> articleModifiedDates, List<NewsArticle> news) {
+      String frontendUrl, Map<Long, Date> articleModifiedDates, List<News> news) {
     this.frontendUrl = frontendUrl;
     this.articleModifiedDates = articleModifiedDates;
     this.news = news;
@@ -79,7 +75,7 @@ public class SitemapModelBuilder {
 
   /** The URLs of sitemap.xml. */
   public List<SitemapUrl> build(List<NavigationItemDto> navigationItems) {
-    var routeOwners = getRouteOwners(navigationItems);
+    var routeOwners = UiRoutes.getRouteOwners(navigationItems);
     var newsListingId = findNewsListingId(navigationItems);
 
     var placements = new EnumMap<Language, Map<Long, Placement>>(Language.class);
@@ -97,79 +93,13 @@ public class SitemapModelBuilder {
       placements.put(language, languagePlacements);
     }
 
-    return getUrls(
-        placements, getArticleUrls(placements), getNewsUrls(newsListingPaths, routeOwners));
+    return getUrls(placements, getArticleUrls(placements), getNewsUrls(newsListingPaths));
   }
 
-  /** Whether the navigation has a news listing, i.e. whether the news can be listed at all. */
-  static boolean hasNewsListing(List<NavigationItemDto> navigationItems) {
-    return findNewsListingId(navigationItems) != null;
-  }
-
-  /**
-   * The ID of the news listing, or null if there is none. It is found by its external reference
-   * code, like the navigation finds it, and not by its type: another menu item of the type, e.g. a
-   * submenu added by hand, must not move the news. A listing whose type was changed in the UI is
-   * not one.
-   */
+  /** The ID of the news listing, or null if there is none. */
   private static Long findNewsListingId(List<NavigationItemDto> items) {
-    if (items == null) {
-      return null;
-    }
-    for (var item : items) {
-      if (NavigationService.NEWS_LISTING_MENU_ITEM_EXTERNAL_REFERENCE_CODE.equals(
-              item.externalReferenceCode())
-          && TYPE_NEWS_LISTING.equals(item.type())) {
-        return item.id();
-      }
-      var id = findNewsListingId(item.children());
-      if (id != null) {
-        return id;
-      }
-    }
-    return null;
-  }
-
-  static Map<String, Long> getRouteOwners(List<NavigationItemDto> navigationItems) {
-    var withChildren = new HashMap<String, Long>();
-    var leaves = new HashMap<String, Long>();
-    for (var language : Language.values()) {
-      addRoutes(navigationItems, "", language, withChildren, leaves);
-    }
-    var owners = new HashMap<>(leaves);
-    owners.putAll(withChildren);
-    return owners;
-  }
-
-  private static void addRoutes(
-      List<NavigationItemDto> items,
-      String parentPath,
-      Language language,
-      Map<String, Long> withChildren,
-      Map<String, Long> leaves) {
-
-    if (items == null) {
-      return;
-    }
-    for (var item : items) {
-      var slug = getRouteSlug(item, language);
-      if (slug.isEmpty()) {
-        continue;
-      }
-      var path = parentPath + PATH_SEPARATOR + slug;
-      var children = item.children() != null ? item.children() : List.<NavigationItemDto>of();
-      (children.isEmpty() ? leaves : withChildren).putIfAbsent(path, item.id());
-      addRoutes(children, path, language, withChildren, leaves);
-    }
-  }
-
-  /** The path segment the UI routes the item with (src/utils/navigation.ts). */
-  private static String getRouteSlug(NavigationItemDto item, Language language) {
-    var slug = item.slug_i18n() != null ? item.slug_i18n().get(language.languageTag()) : null;
-    if (slug == null || slug.isEmpty()) {
-      slug = item.slug();
-    }
-    return slug != null ? slug : "";
+    var listing = NewsListing.find(items);
+    return listing != null ? listing.id() : null;
   }
 
   /**
@@ -403,41 +333,22 @@ public class SitemapModelBuilder {
   }
 
   /**
-   * The URLs of the news, in the order they were published. A news article is listed in the
-   * languages it has a title in and the news listing is listed in. Of news with the same URL the
-   * one published first keeps it, so that a new article does not take over a URL already indexed. A
-   * URL the UI routes to a menu item under the news listing is left out.
+   * The URLs of the news, oldest first, in the languages both the article and the news listing have
+   * a URL in.
    */
-  private List<SitemapUrl> getNewsUrls(
-      Map<Language, String> newsListingPaths, Map<String, Long> routeOwners) {
-
+  private List<SitemapUrl> getNewsUrls(Map<Language, String> newsListingPaths) {
     if (newsListingPaths.isEmpty()) {
       return List.of();
     }
 
-    var sortedNews =
-        news.stream()
-            .sorted(
-                Comparator.comparing(
-                        NewsArticle::displayDate, Comparator.nullsLast(Comparator.naturalOrder()))
-                    .thenComparing(NewsArticle::externalReferenceCode))
-            .toList();
-
-    var takenPaths = new HashSet<String>();
     var newsUrls = new ArrayList<SitemapUrl>();
-    for (var newsArticle : sortedNews) {
+    for (var newsArticle : news.reversed()) {
       var urls = new EnumMap<Language, String>(Language.class);
       newsListingPaths.forEach(
           (language, listingPath) -> {
-            var path = getNewsPath(newsArticle, language, listingPath, routeOwners);
-            // Paths are per language, as they start with the language code
-            if (path != null && !takenPaths.add(language.code() + path)) {
-              warnLeftOut(
-                  "news " + newsArticle.externalReferenceCode(),
-                  language,
-                  "a news article published earlier has the same path " + path);
-            } else if (path != null) {
-              urls.put(language, getUiUrl(language, path));
+            var slug = newsArticle.slugs().get(language);
+            if (slug != null) {
+              urls.put(language, getUiUrl(language, listingPath + PATH_SEPARATOR + slug));
             }
           });
       var alternates = getAlternates(urls);
@@ -445,28 +356,6 @@ public class SitemapModelBuilder {
       urls.values().forEach(url -> newsUrls.add(new SitemapUrl(url, lastmod, alternates)));
     }
     return newsUrls;
-  }
-
-  /** The path of the news article in the language, or null if it is not listed in it. */
-  private static String getNewsPath(
-      NewsArticle newsArticle,
-      Language language,
-      String listingPath,
-      Map<String, Long> routeOwners) {
-
-    var slug = SlugUtil.sluggify(newsArticle.titles().get(language));
-    if (slug.isEmpty()) {
-      return null;
-    }
-    var path = listingPath + PATH_SEPARATOR + slug;
-    if (routeOwners.containsKey(path)) {
-      warnLeftOut(
-          "news " + newsArticle.externalReferenceCode(),
-          language,
-          openedByAnother(routeOwners.get(path), "at the same path " + path));
-      return null;
-    }
-    return path;
   }
 
   private static void checkSize(int urlCount) {

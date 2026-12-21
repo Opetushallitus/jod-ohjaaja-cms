@@ -48,6 +48,8 @@ import com.liferay.site.navigation.service.SiteNavigationMenuItemLocalService;
 import com.liferay.site.navigation.service.SiteNavigationMenuLocalService;
 import fi.okm.jod.ohjaaja.cms.navigation.dto.NavigationItemDto;
 import fi.okm.jod.ohjaaja.cms.navigation.service.NavigationService;
+import fi.okm.jod.ohjaaja.cms.news.model.Language;
+import fi.okm.jod.ohjaaja.cms.news.service.NewsService;
 import fi.okm.jod.ohjaaja.cms.sitemap.service.SitemapService;
 import fi.okm.jod.ohjaaja.cms.util.JodOhjaajaCmsUtil;
 import fi.okm.jod.ohjaaja.cms.util.StructureInitializer;
@@ -101,6 +103,7 @@ public class SitemapServiceTest {
 
   @Inject private static SitemapService sitemapService;
   @Inject private static NavigationService navigationService;
+  @Inject private static NewsService newsService;
   @Inject private static JournalArticleLocalService journalArticleLocalService;
   @Inject private static JournalFolderLocalService journalFolderLocalService;
   @Inject private static DDMStructureLocalService ddmStructureLocalService;
@@ -228,6 +231,7 @@ public class SitemapServiceTest {
       PropsUtil.set(BACKEND_URL_KEY, originalBackendUrl != null ? originalBackendUrl : "");
       fakeBackend.close();
       sitemapService.clearCache();
+      newsService.clearCache();
     }
   }
 
@@ -506,6 +510,36 @@ public class SitemapServiceTest {
   }
 
   @Test
+  public void shouldListNewsWithTheSameTitleAtTheUrlsOfTheNewsApi() throws Exception {
+    var suffix = suffix();
+    var titles = Map.of(FI, "Sitemap sama uutinen " + suffix);
+    var first = addNews("sitemap-test-news-same-1-" + suffix, titles, getServiceContext(true));
+    var second = addNews("sitemap-test-news-same-2-" + suffix, titles, getServiceContext(true));
+
+    var sitemap = getSitemap();
+
+    var published = newsService.getPublishedNews();
+    for (var news : List.of(first, second)) {
+      var slug =
+          published.getByExternalReferenceCodes(List.of(news.getExternalReferenceCode())).stream()
+              .findFirst()
+              .orElseThrow()
+              .slugs()
+              .get(Language.FI);
+      Assert.assertTrue(
+          sitemap,
+          sitemap.contains(
+              "<loc>"
+                  + frontendUrl
+                  + "/fi/"
+                  + getNewsListingSlug("fi-FI")
+                  + "/"
+                  + slug
+                  + "</loc>"));
+    }
+  }
+
+  @Test
   public void shouldNotListNewsWhenTheNewsFeatureIsOff() throws Exception {
     var suffix = suffix();
     addNews(
@@ -692,7 +726,9 @@ public class SitemapServiceTest {
     }
   }
 
+  /** The sitemap built again, with the NEWS feature flag read again. */
   private String getSitemap() {
+    newsService.clearCache();
     sitemapService.clearCache();
     return new String(sitemapService.getSitemapXml(), StandardCharsets.UTF_8);
   }

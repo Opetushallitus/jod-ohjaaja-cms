@@ -53,6 +53,10 @@ public class PublicAccessPolicyInitializer {
               "fi.okm.jod.ohjaaja.cms.navigation.rest.application.NavigationRestApplication#*",
               "Public access JOD OHJAAJA NAVIGATION"),
           new Policy(
+              "JOD_OHJAAJA_NEWS",
+              "fi.okm.jod.ohjaaja.cms.news.rest.application.NewsRestApplication#*",
+              "Public access JOD OHJAAJA NEWS"),
+          new Policy(
               "JOD_OHJAAJA_SITEMAP",
               "fi.okm.jod.ohjaaja.cms.sitemap.rest.application.SitemapRestApplication#*",
               "Public access JOD OHJAAJA SITEMAP"),

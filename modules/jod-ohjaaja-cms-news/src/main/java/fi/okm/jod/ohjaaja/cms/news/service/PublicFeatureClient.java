@@ -7,7 +7,7 @@
  * Licensed under the EUPL-1.2-or-later.
  */
 
-package fi.okm.jod.ohjaaja.cms.sitemap.service;
+package fi.okm.jod.ohjaaja.cms.news.service;
 
 import com.liferay.portal.kernel.json.JSONException;
 import com.liferay.portal.kernel.json.JSONFactoryUtil;
@@ -24,10 +24,8 @@ import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Reads the feature flags of jod-ohjaaja from the public API the UI uses, GET
- * /api/feature/{feature}, which needs no authentication. The sitemap follows the same flags as the
- * UI, so that it does not list pages the UI hides. Not the client of the comments moderation, which
- * uses the internal API with the token of the logged-in user: the sitemap is built without one.
+ * Reads the feature flags of jod-ohjaaja from the public API the UI uses, without authentication,
+ * unlike the comments moderation, which has the token of the logged-in user.
  */
 final class PublicFeatureClient {
 
