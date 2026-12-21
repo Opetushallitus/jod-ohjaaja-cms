@@ -3,11 +3,13 @@ dependencies {
   compileOnly libs.osgi.jaxrs
   compileOnly project(":modules:jod-ohjaaja-cms-util")
   compileOnly project(":modules:jod-ohjaaja-cms-navigation")
+  compileOnly project(":modules:jod-ohjaaja-cms-news")
 
   testImplementation libs.junit
   testImplementation libs.liferay.dxp.api
   testImplementation project(":modules:jod-ohjaaja-cms-util")
   testImplementation project(":modules:jod-ohjaaja-cms-navigation")
+  testImplementation project(":modules:jod-ohjaaja-cms-news")
   testRuntimeOnly libs.log4j.api
   testRuntimeOnly libs.log4j.core
 }

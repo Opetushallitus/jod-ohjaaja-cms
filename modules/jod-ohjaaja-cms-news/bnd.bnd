@@ -1,0 +1,5 @@
+Bundle-Name: jod-ohjaaja-cms-news
+Bundle-SymbolicName: fi.okm.jod.ohjaaja.cms.news
+Bundle-Version: 1.0.0
+Export-Package: fi.okm.jod.ohjaaja.cms.news.service, fi.okm.jod.ohjaaja.cms.news.model
+-dsannotations-options: inherit

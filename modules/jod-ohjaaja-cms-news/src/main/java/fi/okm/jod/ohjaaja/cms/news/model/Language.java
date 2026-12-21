@@ -7,11 +7,11 @@
  * Licensed under the EUPL-1.2-or-later.
  */
 
-package fi.okm.jod.ohjaaja.cms.sitemap.model;
+package fi.okm.jod.ohjaaja.cms.news.model;
 
 import java.util.Locale;
 
-/** The languages of jod-ohjaaja-ui, in the order they are listed in the sitemap. */
+/** The languages of jod-ohjaaja-ui, in the order the sitemap lists them. */
 public enum Language {
   FI("fi", Locale.of("fi", "FI")),
   SV("sv", Locale.of("sv", "SE")),
