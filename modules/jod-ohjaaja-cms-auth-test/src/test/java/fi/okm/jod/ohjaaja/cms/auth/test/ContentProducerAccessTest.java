@@ -68,7 +68,8 @@ public class ContentProducerAccessTest {
       List.of(
           "fi_okm_jod_ohjaaja_cms_studyprogram_portlet_StudyProgramImporterPortlet",
           "fi_okm_jod_ohjaaja_cms_comments_moderation_portlet_CommentsModerationPortlet",
-          "fi_okm_jod_ohjaaja_cms_statistics_portlet_StatisticsPortlet");
+          "fi_okm_jod_ohjaaja_cms_statistics_portlet_StatisticsPortlet",
+          "fi_okm_jod_ohjaaja_cms_features_portlet_FeaturesPortlet");
 
   @Inject private static PermissionCheckerFactory permissionCheckerFactory;
   @Inject private static PanelAppRegistry panelAppRegistry;

@@ -7,8 +7,9 @@
  * Licensed under the EUPL-1.2-or-later.
  */
 
-package fi.okm.jod.ohjaaja.cms.comments.moderation.client;
+package fi.okm.jod.ohjaaja.cms.features.client;
 
 public enum Feature {
-  COMMENTS
+  COMMENTS,
+  NEWS
 }

@@ -7,8 +7,14 @@
  * Licensed under the EUPL-1.2-or-later.
  */
 
-package fi.okm.jod.ohjaaja.cms.comments.moderation.dto;
+package fi.okm.jod.ohjaaja.cms.features.client.exception;
 
-import fi.okm.jod.ohjaaja.cms.comments.moderation.client.Feature;
+public class FeaturesApiException extends Exception {
+  public FeaturesApiException(String message) {
+    super(message);
+  }
 
-public record FeatureFlagDto(Feature feature, boolean enabled) {}
+  public FeaturesApiException(Throwable cause) {
+    super(cause);
+  }
+}
