@@ -1,0 +1,15 @@
+repositories {
+  mavenCentral()
+}
+
+dependencies {
+  compileOnly libs.liferay.dxp.api
+  compileOnly project(":modules:jod-ohjaaja-cms-study-program-importer")
+
+  testImplementation libs.junit
+  testImplementation libs.liferay.dxp.api
+}
+
+test {
+  useJUnit()
+}

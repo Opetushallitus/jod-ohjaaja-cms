@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 The Finnish Ministry of Education and Culture, The Finnish
+ * Copyright (c) 2026 The Finnish Ministry of Education and Culture, The Finnish
  * The Ministry of Economic Affairs and Employment, The Finnish National Agency of
  * Education (Opetushallitus) and The Finnish Development and Administration centre
  * for ELY Centres and TE Offices (KEHA).
@@ -7,15 +7,15 @@
  * Licensed under the EUPL-1.2-or-later.
  */
 
-package fi.okm.jod.ohjaaja.cms.comments.moderation.service;
+package fi.okm.jod.ohjaaja.cms.features.service;
 
-import static fi.okm.jod.ohjaaja.cms.comments.moderation.util.TokenUtil.getToken;
+import static fi.okm.jod.ohjaaja.cms.features.util.TokenUtil.getToken;
 
-import fi.okm.jod.ohjaaja.cms.comments.moderation.client.Feature;
-import fi.okm.jod.ohjaaja.cms.comments.moderation.client.FeaturesApiClient;
-import fi.okm.jod.ohjaaja.cms.comments.moderation.dto.FeatureFlagDto;
+import fi.okm.jod.ohjaaja.cms.features.client.Feature;
+import fi.okm.jod.ohjaaja.cms.features.client.FeaturesApiClient;
+import fi.okm.jod.ohjaaja.cms.features.client.exception.FeaturesApiException;
 import jakarta.portlet.PortletRequest;
-import java.util.List;
+import java.util.Map;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.Reference;
 
@@ -24,20 +24,18 @@ public class FeatureFlagsService {
   @Reference private FeaturesApiClient featuresApiClient;
   @Reference private AuditService auditService;
 
-  public List<FeatureFlagDto> getFeatureFlags(PortletRequest portletRequest) {
+  public Map<Feature, Boolean> getFeatureFlags(PortletRequest portletRequest)
+      throws FeaturesApiException {
     return featuresApiClient.getFeatureFlags(getToken(portletRequest));
   }
 
-  public boolean isFeatureEnabled(PortletRequest portletRequest, Feature feature) {
-    var featureFlags = getFeatureFlags(portletRequest);
-    return featureFlags.stream()
-        .filter(flag -> flag.feature().equals(feature))
-        .findFirst()
-        .map(FeatureFlagDto::enabled)
-        .orElse(false);
+  public boolean isFeatureEnabled(PortletRequest portletRequest, Feature feature)
+      throws FeaturesApiException {
+    return getFeatureFlags(portletRequest).get(feature);
   }
 
-  public void updateFeatureFlag(PortletRequest portletRequest, Feature feature, boolean enabled) {
+  public void updateFeatureFlag(PortletRequest portletRequest, Feature feature, boolean enabled)
+      throws FeaturesApiException {
     featuresApiClient.setFeatureFlag(feature, enabled, getToken(portletRequest));
     var eventType =
         enabled

@@ -29,7 +29,7 @@
 
   PageDto<CommentDto> commentsPage = (PageDto<CommentDto>) request.getAttribute("commentsPage");
 
-  boolean commentsEnabled = Boolean.TRUE.equals(request.getAttribute("commentsEnabled"));
+  Boolean commentsEnabled = (Boolean) request.getAttribute("commentsEnabled");
   String ohjaajaArticleShortUrlPrefix = (String) request.getAttribute("ohjaajaArticleShortUrlPrefix");
   PortletRequest portletRequest = (PortletRequest) request.getAttribute("jakarta.portlet.request");
 
@@ -56,30 +56,26 @@
 %>
 
 
-<div class="container bg-white mt-4 p-5">
+<div class="container bg-white mt-4 p-5" id="<portlet:namespace />commentsModeration">
   <h2>
     <liferay-ui:message key="page.title"/>
   </h2>
   <p>
-    <% if (commentsEnabled) { %>
-    <liferay-ui:message key="comments.enabled"/>
-    <% } else { %>
-    <liferay-ui:message key="comments.disabled"/>
-    <% } %>
-    <portlet:actionURL name="setCommentsFeatureFlag" var="toggleCommentsFeatureFlagURL">
-      <portlet:param name="enabled" value="<%=Boolean.toString(!commentsEnabled)%>"/>
-    </portlet:actionURL>
-    <aui:button
-        value='<%= commentsEnabled ? themeDisplay.translate("button.disable.comments") : themeDisplay.translate("button.enable.comments") %>'
-        data-url="${toggleCommentsFeatureFlagURL}"
-        data-msg='<%= commentsEnabled ? themeDisplay.translate("confirm.disable.comments") : themeDisplay.translate("confirm.enable.comments")%>'
-        cssClass="btn btn-sm js-confirm-action"/>
-  </p>
-
-
-  <p>
     <liferay-ui:message key="page.description"/>
   </p>
+
+  <% if (commentsEnabled != null) { %>
+  <p>
+    <span class="label <%= commentsEnabled ? "label-success" : "label-secondary" %>">
+      <span class="label-item label-item-expand">
+        <liferay-ui:message key='<%= commentsEnabled ? "comments.enabled" : "comments.disabled" %>'/>
+      </span>
+    </span>
+    <span class="text-secondary ml-2">
+      <liferay-ui:message key="comments.feature.hint"/>
+    </span>
+  </p>
+  <% } %>
 
   <% if (!SessionErrors.isEmpty(portletRequest)) { %>
   <div class="alert alert-danger">
@@ -297,7 +293,9 @@
 
 <aui:script>
   (function () {
-    document.addEventListener('click', function (event) {
+    // On the container, not the document, so that the listener goes away with the page and
+    // repeated visits through Liferay's SPA navigation do not stack confirmations
+    document.getElementById('<portlet:namespace />commentsModeration').addEventListener('click', function (event) {
       const button = event.target.closest('.js-confirm-action');
       if (!button) {
         return;

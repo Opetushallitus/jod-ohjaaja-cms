@@ -14,14 +14,15 @@ import com.liferay.portal.kernel.servlet.SessionErrors;
 import com.liferay.portal.kernel.servlet.SessionMessages;
 import com.liferay.portal.kernel.util.ParamUtil;
 import com.liferay.portal.kernel.util.PropsUtil;
-import fi.okm.jod.ohjaaja.cms.comments.moderation.client.Feature;
 import fi.okm.jod.ohjaaja.cms.comments.moderation.client.exception.ModerationApiException;
 import fi.okm.jod.ohjaaja.cms.comments.moderation.constants.CommentsModerationPortletKeys;
 import fi.okm.jod.ohjaaja.cms.comments.moderation.dto.CommentDto;
 import fi.okm.jod.ohjaaja.cms.comments.moderation.dto.CommentReportSummaryDto;
 import fi.okm.jod.ohjaaja.cms.comments.moderation.dto.PageDto;
 import fi.okm.jod.ohjaaja.cms.comments.moderation.service.CommentsModerationService;
-import fi.okm.jod.ohjaaja.cms.comments.moderation.service.FeatureFlagsService;
+import fi.okm.jod.ohjaaja.cms.features.client.Feature;
+import fi.okm.jod.ohjaaja.cms.features.client.exception.FeaturesApiException;
+import fi.okm.jod.ohjaaja.cms.features.service.FeatureFlagsService;
 import jakarta.portlet.*;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -65,8 +66,12 @@ public class CommentsModerationPortlet extends MVCPortlet {
     String tab = ParamUtil.getString(renderRequest, "tab", "reported");
     renderRequest.setAttribute(
         "ohjaajaArticleShortUrlPrefix", OHJAAJA_FRONTEND_URL + "/fi/artikkeli/");
-    renderRequest.setAttribute(
-        "commentsEnabled", featureFlagsService.isFeatureEnabled(renderRequest, Feature.COMMENTS));
+    try {
+      renderRequest.setAttribute(
+          "commentsEnabled", featureFlagsService.isFeatureEnabled(renderRequest, Feature.COMMENTS));
+    } catch (FeaturesApiException e) {
+      SessionErrors.add(renderRequest, "error.fetching.comments.feature");
+    }
 
     if ("reported".equals(tab)) {
       try {
@@ -115,12 +120,5 @@ public class CommentsModerationPortlet extends MVCPortlet {
     } catch (ModerationApiException e) {
       SessionErrors.add(actionRequest, "error.deleting.comment.reports");
     }
-  }
-
-  public void setCommentsFeatureFlag(ActionRequest actionRequest, ActionResponse actionResponse) {
-    boolean enabled = ParamUtil.getBoolean(actionRequest, "enabled");
-    featureFlagsService.updateFeatureFlag(actionRequest, Feature.COMMENTS, enabled);
-    SessionMessages.add(
-        actionRequest, enabled ? "success.comments.enabled" : "success.comments.disabled");
   }
 }
