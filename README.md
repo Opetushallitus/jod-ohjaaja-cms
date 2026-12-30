@@ -93,6 +93,25 @@ See also [docs/WORKFLOW_METRICS.md](docs/WORKFLOW_METRICS.md) for the known Free
 
 ---
 
+## Content types in the backend
+
+The CMS tells jod-ohjaaja whether a content is an article or news with
+`PUT /internal-api/sisallot/{erc}` whenever it is published or edited
+(`modules/jod-ohjaaja-cms-content-type`). The call is made in the background and retried three
+times in about six minutes. After that it is logged as an error, but the publication always
+succeeds. Retries waiting when the node stops are lost.
+
+To send the types of all published contents, use **Ohjaaja → Sisältötyypit** (Content Types) in the
+site administration as an administrator. Run it once in every environment after the first
+deployment, and again if some types are missing or wrong.
+
+| Setting | Where |
+| --- | --- |
+| `ohjaaja.backend.url`, `ohjaaja.backend.content.types.api.path` | `configs/*/portal-ext.properties`. Without the path the types are not sent. |
+| `JOD_BACKEND_TOKEN_URL`, `JOD_BACKEND_CLIENT_ID`, `JOD_BACKEND_CLIENT_SECRET` | Environment of the ECS task (jod-infra). Without the token URL the backend is called without a token, which only a locally run backend allows. |
+
+---
+
 ## Testing
 
 ### Running the unit tests
