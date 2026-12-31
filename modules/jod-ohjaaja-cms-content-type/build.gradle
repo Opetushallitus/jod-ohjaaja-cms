@@ -1,0 +1,21 @@
+dependencies {
+  compileOnly libs.liferay.dxp.api
+  compileOnly project(":modules:jod-ohjaaja-cms-study-program-importer")
+  compileOnly project(":modules:jod-ohjaaja-cms-util")
+
+  testImplementation libs.junit
+  testImplementation libs.liferay.dxp.api
+  testImplementation project(":modules:jod-ohjaaja-cms-util")
+  testRuntimeOnly libs.log4j.api
+  testRuntimeOnly libs.log4j.core
+}
+
+test {
+  useJUnit()
+
+  // Liferay's LogFactoryUtil needs reflective access when initialized outside the portal
+  jvmArgs = [
+      '--add-opens=java.base/java.lang.invoke=ALL-UNNAMED',
+      '--add-opens=java.base/java.lang=ALL-UNNAMED'
+  ]
+}

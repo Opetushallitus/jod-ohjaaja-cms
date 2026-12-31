@@ -1,0 +1,9 @@
+Bundle-Name: jod-ohjaaja-cms-content-type
+Bundle-SymbolicName: fi.okm.jod.ohjaaja.cms.contenttype
+Bundle-Version: 1.0.0
+Web-ContextPath: /jod-ohjaaja-cms-content-type
+Export-Package: fi.okm.jod.ohjaaja.cms.contenttype.service
+Provide-Capability: \
+  	liferay.language.resources;\
+  		resource.bundle.base.name="content.Language"
+-fixupmessages "Classes found in the wrong directory"; restrict: =error; is:=warning
